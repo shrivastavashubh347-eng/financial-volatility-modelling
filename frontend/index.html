@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VolatilityLab — GARCH Financial Modelling Dashboard</title>
+  <meta name="description" content="Professional GARCH(1,1) and GJR-GARCH volatility modelling dashboard powered by R. Fetch live stock data, compare models via AIC/BIC, and forecast 30-day volatility." />
+  <meta name="keywords" content="GARCH, volatility, finance, quantmod, rugarch, forecasting, stock analysis" />
+
+  <!-- Favicon emoji -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>" />
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <!-- Chart.js date adapter -->
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+</head>
+
+<body>
+<!-- ═══════════════════════════════════════════════════════════
+     HEADER
+════════════════════════════════════════════════════════════ -->
+<header class="app-header" role="banner">
+  <div class="header-inner">
+    <div class="header-brand">
+      <div class="brand-icon" aria-hidden="true">📊</div>
+      <div class="brand-text">
+        <h1>VolatilityLab</h1>
+        <p>GARCH Financial Modelling Suite</p>
+      </div>
+    </div>
+    <button class="header-status" id="apiStatusBtn" aria-label="API connection status" onclick="checkApiHealth()">
+      <span class="status-dot loading" id="statusDot"></span>
+      <span class="status-text" id="statusText">Connecting…</span>
+    </button>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════════════════════════════════
+     LOADING OVERLAY
+════════════════════════════════════════════════════════════ -->
+<div id="loadingOverlay" role="status" aria-live="polite">
+  <div class="loading-spinner" aria-hidden="true"></div>
+  <div class="loading-text">
+    <h3>Running GARCH Analysis…</h3>
+    <p>This may take 15–30 seconds</p>
+  </div>
+  <div class="loading-steps">
+    <div class="loading-step active" id="step1">
+      <span class="step-icon">📡</span>
+      <span>Fetching stock data from Yahoo Finance</span>
+    </div>
+    <div class="loading-step" id="step2">
+      <span class="step-icon">📐</span>
+      <span>Computing log returns &amp; ARCH test</span>
+    </div>
+    <div class="loading-step" id="step3">
+      <span class="step-icon">⚙️</span>
+      <span>Fitting GARCH(1,1) model</span>
+    </div>
+    <div class="loading-step" id="step4">
+      <span class="step-icon">🔧</span>
+      <span>Fitting GJR-GARCH(1,1) model</span>
+    </div>
+    <div class="loading-step" id="step5">
+      <span class="step-icon">🔮</span>
+      <span>Generating 30-day volatility forecast</span>
+    </div>
+    <div class="loading-step" id="step6">
+      <span class="step-icon">✅</span>
+      <span>Rendering results</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     MAIN
+════════════════════════════════════════════════════════════ -->
+<main class="app-main" role="main">
+
+  <!-- ── Control Panel ──────────────────────────────────── -->
+  <section class="control-panel" aria-label="Analysis configuration">
+    <div class="panel-header">
+      <div class="panel-title">
+        <div class="panel-title-icon" aria-hidden="true">🎯</div>
+        <div>
+          <h2>Configure Analysis</h2>
+          <p>Select a stock ticker, date range, and distribution type</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-grid" id="analysisForm">
+      <!-- Ticker -->
+      <div class="form-group">
+        <label class="form-label" for="tickerInput">📈 Stock Ticker</label>
+        <input
+          type="text"
+          id="tickerInput"
+          class="form-input ticker-input"
+          value="AAPL"
+          placeholder="e.g. AAPL, TSLA, SPY"
+          maxlength="10"
+          autocomplete="off"
+          aria-label="Stock ticker symbol"
+        />
+        <div class="quick-tickers" aria-label="Quick ticker selection">
+          <button class="quick-ticker-btn" onclick="setTicker('AAPL')"  aria-label="Apple">AAPL</button>
+          <button class="quick-ticker-btn" onclick="setTicker('MSFT')"  aria-label="Microsoft">MSFT</button>
+          <button class="quick-ticker-btn" onclick="setTicker('TSLA')"  aria-label="Tesla">TSLA</button>
+          <button class="quick-ticker-btn" onclick="setTicker('NVDA')"  aria-label="NVIDIA">NVDA</button>
+          <button class="quick-ticker-btn" onclick="setTicker('SPY')"   aria-label="S&amp;P 500 ETF">SPY</button>
+          <button class="quick-ticker-btn" onclick="setTicker('GOOGL')" aria-label="Alphabet">GOOGL</button>
+          <button class="quick-ticker-btn" onclick="setTicker('AMZN')"  aria-label="Amazon">AMZN</button>
+          <button class="quick-ticker-btn" onclick="setTicker('BTC-USD')" aria-label="Bitcoin">BTC‑USD</button>
+        </div>
+      </div>
+
+      <!-- Start Date -->
+      <div class="form-group">
+        <label class="form-label" for="startDate">📅 Start Date</label>
+        <input
+          type="date"
+          id="startDate"
+          class="form-input"
+          aria-label="Start date"
+        />
+      </div>
+
+      <!-- End Date -->
+      <div class="form-group">
+        <label class="form-label" for="endDate">📅 End Date</label>
+        <input
+          type="date"
+          id="endDate"
+          class="form-input"
+          aria-label="End date"
+        />
+      </div>
+
+      <!-- Distribution -->
+      <div class="form-group">
+        <label class="form-label" for="distSelect">📊 Distribution</label>
+        <select id="distSelect" class="form-select" aria-label="Error distribution">
+          <option value="norm">Normal</option>
+          <option value="std">Student-t</option>
+          <option value="sstd">Skewed Student-t</option>
+          <option value="ged">GED</option>
+        </select>
+      </div>
+
+      <!-- Analyze Button -->
+      <div class="form-group">
+        <label class="form-label" style="visibility:hidden">Run</label>
+        <button
+          id="analyzeBtn"
+          class="btn-analyze"
+          onclick="runAnalysis()"
+          aria-label="Run GARCH analysis"
+        >
+          <span class="btn-icon" aria-hidden="true">⚡</span>
+          <span class="btn-text">Analyze</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Error Banner ────────────────────────────────────── -->
+  <div id="errorBanner" role="alert" aria-live="assertive">
+    <span class="error-icon" aria-hidden="true">⚠️</span>
+    <div>
+      <div class="error-title">Analysis Failed</div>
+      <div class="error-msg" id="errorMsg">An error occurred.</div>
+    </div>
+  </div>
+
+  <!-- ── Welcome Screen ─────────────────────────────────── -->
+  <div id="welcomeScreen" aria-label="Welcome">
+    <div class="welcome-illustration" aria-hidden="true">📉</div>
+    <h2 class="welcome-title">Financial Volatility Modelling</h2>
+    <p class="welcome-sub">
+      Fit <strong>GARCH(1,1)</strong> and <strong>GJR-GARCH(1,1)</strong> models to real stock data,
+      compare them via AIC/BIC, visualize conditional volatility,
+      and forecast 30-day-ahead risk — all powered by R.
+    </p>
+    <div class="feature-chips">
+      <div class="feature-chip"><span>📡</span> Live Yahoo Finance data</div>
+      <div class="feature-chip"><span>⚙️</span> rugarch model fitting</div>
+      <div class="feature-chip"><span>🏆</span> AIC / BIC comparison</div>
+      <div class="feature-chip"><span>📈</span> Conditional volatility</div>
+      <div class="feature-chip"><span>🔮</span> 30-day forecast</div>
+      <div class="feature-chip"><span>📊</span> Coefficient analysis</div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       RESULTS AREA
+  ════════════════════════════════════════════════════════ -->
+  <div id="resultsArea" aria-label="Analysis results">
+
+    <!-- ARCH Test Banner -->
+    <div id="archBanner" class="arch-banner valid" role="status">
+      <span class="arch-icon" id="archIcon">✅</span>
+      <div class="arch-content">
+        <h4 id="archTitle">ARCH Effects Detected</h4>
+        <p id="archDesc">GARCH modelling is statistically appropriate for this return series.</p>
+      </div>
+      <div style="margin-left:auto; font-family:'JetBrains Mono',monospace; font-size:0.85rem; font-weight:600; color:inherit;">
+        p = <span id="archPval">—</span>
+      </div>
+    </div>
+
+    <!-- Stats Row -->
+    <div class="stats-row" role="region" aria-label="Key statistics">
+      <div class="stat-card indigo">
+        <div class="stat-label">📊 Total Observations</div>
+        <div class="stat-value" id="statNObs">—</div>
+        <div class="stat-sub">Daily return data points</div>
+      </div>
+      <div class="stat-card blue">
+        <div class="stat-label">📉 Avg. Log Return</div>
+        <div class="stat-value" id="statMean">—</div>
+        <div class="stat-sub">Daily mean (%)</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-label">📈 Return Volatility</div>
+        <div class="stat-value" id="statSd">—</div>
+        <div class="stat-sub">Standard deviation (%)</div>
+      </div>
+      <div class="stat-card violet">
+        <div class="stat-label">⚡ Excess Kurtosis</div>
+        <div class="stat-value" id="statKurt">—</div>
+        <div class="stat-sub">Fat tails indicator</div>
+      </div>
+    </div>
+
+    <!-- Tab Bar -->
+    <div class="tab-bar" role="tablist" aria-label="Analysis sections">
+      <button class="tab-btn active" id="tab-price"   role="tab" aria-selected="true"  onclick="switchTab('price')"   aria-controls="panel-price">
+        <span>📈</span> Price &amp; Returns
+      </button>
+      <button class="tab-btn" id="tab-volatility" role="tab" aria-selected="false" onclick="switchTab('volatility')" aria-controls="panel-volatility">
+        <span>🌊</span> Conditional Volatility
+      </button>
+      <button class="tab-btn" id="tab-model"    role="tab" aria-selected="false" onclick="switchTab('model')"    aria-controls="panel-model">
+        <span>🏆</span> Model Comparison
+      </button>
+      <button class="tab-btn" id="tab-forecast" role="tab" aria-selected="false" onclick="switchTab('forecast')" aria-controls="panel-forecast">
+        <span>🔮</span> 30-Day Forecast
+      </button>
+      <button class="tab-btn" id="tab-residuals" role="tab" aria-selected="false" onclick="switchTab('residuals')" aria-controls="panel-residuals">
+        <span>🔬</span> Diagnostics
+      </button>
+    </div>
+
+    <!-- ── TAB: Price & Returns ────────────────────────── -->
+    <div id="panel-price" class="tab-panel active" role="tabpanel" aria-labelledby="tab-price">
+      <div class="grid-2">
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <div class="chart-title-group">
+              <h3>Adjusted Closing Price</h3>
+              <p>Historical price series from Yahoo Finance</p>
+            </div>
+          </div>
+          <div class="chart-container">
+            <canvas id="priceChart" aria-label="Price chart"></canvas>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <div class="chart-title-group">
+              <h3>Daily Log Returns</h3>
+              <p>Percentage log returns (×100)</p>
+            </div>
+          </div>
+          <div class="chart-container">
+            <canvas id="returnsChart" aria-label="Returns chart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB: Conditional Volatility ────────────────── -->
+    <div id="panel-volatility" class="tab-panel" role="tabpanel" aria-labelledby="tab-volatility">
+      <div class="chart-card full-width">
+        <div class="chart-card-header">
+          <div class="chart-title-group">
+            <h3>Conditional Volatility — Full History</h3>
+            <p>Estimated σ<sub>t</sub> from both fitted models</p>
+          </div>
+          <div class="chart-legend">
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#6c5ce7"></div>
+              GARCH(1,1)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#3b82f6"></div>
+              GJR-GARCH(1,1)
+            </div>
+          </div>
+        </div>
+        <div class="chart-container tall">
+          <canvas id="volChart" aria-label="Conditional volatility chart"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-card full-width">
+        <div class="chart-card-header">
+          <div class="chart-title-group">
+            <h3>Recent Conditional Volatility</h3>
+            <p>Last 252 trading days for clarity</p>
+          </div>
+          <div class="chart-legend">
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#6c5ce7"></div>
+              GARCH(1,1)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#3b82f6"></div>
+              GJR-GARCH(1,1)
+            </div>
+          </div>
+        </div>
+        <div class="chart-container">
+          <canvas id="recentVolChart" aria-label="Recent volatility chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB: Model Comparison ───────────────────────── -->
+    <div id="panel-model" class="tab-panel" role="tabpanel" aria-labelledby="tab-model">
+      <div class="grid-3">
+        <!-- AIC/BIC Table -->
+        <div class="comparison-card">
+          <div class="chart-card-header">
+            <div class="chart-title-group">
+              <h3>Information Criteria</h3>
+              <p>Lower values indicate better model fit</p>
+            </div>
+          </div>
+          <table class="comparison-table" aria-label="Model comparison table">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th data-tooltip="Akaike Information Criterion">AIC</th>
+                <th data-tooltip="Bayesian Information Criterion">BIC</th>
+                <th>Best</th>
+              </tr>
+            </thead>
+            <tbody id="compTableBody">
+              <tr>
+                <td><div class="model-name-cell"><div class="model-dot" style="background:#6c5ce7"></div><span class="model-name">GARCH(1,1)</span></div></td>
+                <td><span class="metric-value" id="garchAic">—</span></td>
+                <td><span class="metric-value" id="garchBic">—</span></td>
+                <td><span id="garchWinner">—</span></td>
+              </tr>
+              <tr>
+                <td><div class="model-name-cell"><div class="model-dot" style="background:#3b82f6"></div><span class="model-name">GJR-GARCH</span></div></td>
+                <td><span class="metric-value" id="gjrAic">—</span></td>
+                <td><span class="metric-value" id="gjrBic">—</span></td>
+                <td><span id="gjrWinner">—</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div style="margin-top:20px">
+            <div class="chart-container short">
+              <canvas id="aicBicChart" aria-label="AIC BIC comparison chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Coefficient Panel -->
+        <div class="comparison-card">
+          <div class="chart-card-header">
+            <div class="chart-title-group">
+              <h3>Model Coefficients</h3>
+              <p>Estimated parameters from rugarch</p>
+            </div>
+          </div>
+          <div class="coef-grid">
+            <div class="coef-model-card">
+              <div class="coef-model-title">
+                <div class="coef-model-dot" style="background:#6c5ce7"></div>
+                GARCH(1,1)
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">μ</span> (mu)</span>
+                <span class="coef-value" id="g_mu">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">ω</span> (omega)</span>
+                <span class="coef-value" id="g_omega">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">α₁</span> (ARCH)</span>
+                <span class="coef-value" id="g_alpha">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">β₁</span> (GARCH)</span>
+                <span class="coef-value" id="g_beta">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name">Persistence</span>
+                <span class="coef-value" id="g_persist">—</span>
+              </div>
+              <div class="persistence-bar" data-tooltip="α + β — closer to 1 means longer volatility memory">
+                <div class="persistence-fill" id="garchPersistBar" style="width:0%"></div>
+              </div>
+            </div>
+
+            <div class="coef-model-card">
+              <div class="coef-model-title">
+                <div class="coef-model-dot" style="background:#3b82f6"></div>
+                GJR-GARCH
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">μ</span> (mu)</span>
+                <span class="coef-value" id="j_mu">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">ω</span> (omega)</span>
+                <span class="coef-value" id="j_omega">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">α₁</span> (ARCH)</span>
+                <span class="coef-value" id="j_alpha">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">β₁</span> (GARCH)</span>
+                <span class="coef-value" id="j_beta">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name"><span class="coef-name-math">γ₁</span> (Leverage)</span>
+                <span class="coef-value" id="j_gamma">—</span>
+              </div>
+              <div class="coef-row">
+                <span class="coef-name">Persistence</span>
+                <span class="coef-value" id="j_persist">—</span>
+              </div>
+              <div class="persistence-bar" data-tooltip="α + β + 0.5γ — GJR persistence measure">
+                <div class="persistence-fill" id="gjrPersistBar" style="width:0%;background:linear-gradient(90deg,#3b82f6,#60a5fa)"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB: 30-Day Forecast ────────────────────────── -->
+    <div id="panel-forecast" class="tab-panel" role="tabpanel" aria-labelledby="tab-forecast">
+      <!-- Forecast Summary Cards -->
+      <div class="forecast-row">
+        <div class="forecast-model-card">
+          <div class="fc-model-header">
+            <div class="legend-dot" style="background:#6c5ce7;width:14px;height:14px"></div>
+            <div class="fc-model-title">GARCH(1,1) — 30-Day Forecast</div>
+          </div>
+          <div class="fc-stats">
+            <div class="fc-stat">
+              <div class="fc-stat-label">Avg. Volatility</div>
+              <div class="fc-stat-value" id="fcGarchAvg">—</div>
+            </div>
+            <div class="fc-stat">
+              <div class="fc-stat-label">Peak Volatility</div>
+              <div class="fc-stat-value" id="fcGarchMax">—</div>
+            </div>
+            <div class="fc-stat">
+              <div class="fc-stat-label">Day 1 Forecast</div>
+              <div class="fc-stat-value" id="fcGarchD1">—</div>
+            </div>
+            <div class="fc-stat">
+              <div class="fc-stat-label">Day 30 Forecast</div>
+              <div class="fc-stat-value" id="fcGarchD30">—</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="forecast-model-card">
+          <div class="fc-model-header">
+            <div class="legend-dot" style="background:#3b82f6;width:14px;height:14px"></div>
+            <div class="fc-model-title">GJR-GARCH — 30-Day Forecast</div>
+          </div>
+          <div class="fc-stats">
+            <div class="fc-stat">
+              <div class="fc-stat-label">Avg. Volatility</div>
+              <div class="fc-stat-value" id="fcGjrAvg">—</div>
+            </div>
+            <div class="fc-stat">
+              <div class="fc-stat-label">Peak Volatility</div>
+              <div class="fc-stat-value" id="fcGjrMax">—</div>
+            </div>
+            <div class="fc-stat">
+              <div class="fc-stat-label">Day 1 Forecast</div>
+              <div class="fc-stat-value" id="fcGjrD1">—</div>
+            </div>
+            <div class="fc-stat">
+              <div class="fc-stat-label">Day 30 Forecast</div>
+              <div class="fc-stat-value" id="fcGjrD30">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Forecast Charts -->
+      <div class="chart-card full-width">
+        <div class="chart-card-header">
+          <div class="chart-title-group">
+            <h3>30-Day Volatility Forecast</h3>
+            <p>Forecasted conditional volatility σ̂<sub>t+h</sub> with 95% confidence bands</p>
+          </div>
+          <div class="chart-legend">
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#6c5ce7"></div>GARCH(1,1)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:#3b82f6"></div>GJR-GARCH
+            </div>
+          </div>
+        </div>
+        <div class="chart-container tall">
+          <canvas id="forecastVolChart" aria-label="Forecast volatility chart"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-card full-width">
+        <div class="chart-card-header">
+          <div class="chart-title-group">
+            <h3>Forecasted Return Confidence Bands</h3>
+            <p>Mean return forecast ± 1.96σ (GJR-GARCH)</p>
+          </div>
+        </div>
+        <div class="chart-container">
+          <canvas id="forecastBandChart" aria-label="Forecast confidence band chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TAB: Diagnostics ────────────────────────────── -->
+    <div id="panel-residuals" class="tab-panel" role="tabpanel" aria-labelledby="tab-residuals">
+      <div class="grid-2">
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <div class="chart-title-group">
+              <h3>Standardized Residuals — GARCH(1,1)</h3>
+              <p>Should resemble white noise if model is adequate</p>
+            </div>
+          </div>
+          <div class="chart-container">
+            <canvas id="residGarchChart" aria-label="GARCH residuals chart"></canvas>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-card-header">
+            <div class="chart-title-group">
+              <h3>Standardized Residuals — GJR-GARCH</h3>
+              <p>Should resemble white noise if model is adequate</p>
+            </div>
+          </div>
+          <div class="chart-container">
+            <canvas id="residGjrChart" aria-label="GJR-GARCH residuals chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Residual stats -->
+      <div class="chart-card full-width">
+        <div class="chart-card-header">
+          <div class="chart-title-group">
+            <h3>Squared Standardized Residuals</h3>
+            <p>Test for remaining ARCH effects — should be flat</p>
+          </div>
+          <div class="chart-legend">
+            <div class="legend-item"><div class="legend-dot" style="background:#6c5ce7"></div>GARCH(1,1)</div>
+            <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div>GJR-GARCH</div>
+          </div>
+        </div>
+        <div class="chart-container">
+          <canvas id="sqResidChart" aria-label="Squared residuals chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /resultsArea -->
+
+</main>
+
+<!-- ═══════════════════════════════════════════════════════════
+     FOOTER
+════════════════════════════════════════════════════════════ -->
+<footer class="app-footer">
+  <p>
+    VolatilityLab &copy; 2025 &nbsp;·&nbsp;
+    Powered by <strong>R</strong>, <a href="https://cran.r-project.org/package=rugarch" target="_blank">rugarch</a> &amp;
+    <a href="https://cran.r-project.org/package=quantmod" target="_blank">quantmod</a> &nbsp;·&nbsp;
+    Charts by <a href="https://chartjs.org" target="_blank">Chart.js</a>
+  </p>
+</footer>
+
+<!-- Config (load before app.js) -->
+<script src="js/config.js"></script>
+<!-- App Script -->
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# R
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+R/install_packages.R
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Windows batch
+START_SERVER.bat
+
+# Node (if any tooling added later)
+node_modules/
+.env
+.env.local
+
+# Vercel
+.vercel/
+
+# Docker build cache
+.dockerignore
